@@ -43,13 +43,15 @@ const PUBLIC_URL = process.env.ENGINE_PUBLIC_URL || (ATT && ATT.appId ? `https:/
 let INTEL_REPORT = null;
 if (ATT) (async () => { for (let i = 0; i < 5 && !INTEL_REPORT; i++) { try { const fd = new FormData(); fd.append('hex', String(ATT.quote).replace(/^0x/, '')); const r = await (await fetch('https://proof.t16z.com/api/upload', { method: 'POST', body: fd, signal: AbortSignal.timeout(20000) })).json(); if (r && r.success && (r.checksum || r.id)) INTEL_REPORT = `https://proof.t16z.com/reports/${r.checksum || r.id}`; } catch { } if (!INTEL_REPORT) await new Promise(r => setTimeout(r, 30000)); } })();
 const lastRec = new Map();   // 표마다 마지막으로 서명한 판(보고서에 링크)
+// 보고서에 넣을 최근 마감 판: 테이블마다 베팅이 마감된 가장 최근 판(기록이 있는 것만)
+function recentRounds(now) { const o = []; for (const x of TABLES) { const T = TIMING[x.type]; let n = slotNo(x, now); if (now - EPOCH - n * T.ms < T.betEnd) n--; for (let k = 0; k < 3 && o.length < 18; k++, n--) { const r = record(x, n, now); if (r.record) { o.push({ table: x.id, no: n, start: r.record.shoe_start }); break; } } } return o; }
 // 슈 시드는 그 슈가 시작한 판 번호(시각에서 나옴, 계속 커짐)로 만든다 — 상태 파일을 잃어도 지난 슈 시드가 다시 쓰이지 않는다
 const shoeSeed = (table, start) => createHmac('sha256', Buffer.from(MASTER, 'hex')).update(`tc-v1|${table}|shoe@${start}`).digest('hex');
 
 // 슈 시간표: 테이블마다 (슈 번호, 시작 판 번호) 기준점을 저장하고 앞으로만 넘긴다.
 const STATE_F = DATA + 'state.json';
 const state = existsSync(STATE_F) ? JSON.parse(readFileSync(STATE_F, 'utf8')) : { anchors: {}, betsHash: {} };
-state.betsHash ||= {};
+state.betsHash ||= {}; state.ended ||= {};   // 테이블마다 최근에 끝난 슈(시작 판·커밋) — 보고서 예시용, 공개 정보만
 let dirty = false;
 function save() { if (!dirty) return; dirty = false; const tmp = STATE_F + '.tmp'; writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 }); renameSync(tmp, STATE_F); }
 setInterval(save, 2000).unref();
@@ -73,7 +75,7 @@ function locate(tb, n) {
   if (!a) { a = state.anchors[tb.id] = { shoeNo: 1, startN: n }; dirty = true; }
   if (n < a.startN) return null;
   let s = shoeOf(tb, a.startN, a.shoeNo), moved = false;
-  while (n >= a.startN + s.len) { a = { shoeNo: a.shoeNo + 1, startN: a.startN + s.len }; s = shoeOf(tb, a.startN, a.shoeNo); moved = true; }
+  while (n >= a.startN + s.len) { const e = (state.ended[tb.id] ||= []); e.push({ start: a.startN, commit: s.commit }); if (e.length > 3) e.shift(); a = { shoeNo: a.shoeNo + 1, startN: a.startN + s.len }; s = shoeOf(tb, a.startN, a.shoeNo); moved = true; }
   if (moved) { state.anchors[tb.id] = a; dirty = true; }
   return { a, s };
 }
@@ -133,7 +135,7 @@ createServer(async (req, res) => {
     if (path === '/keys') return json(res, 200, { key_id: KEY_ID, alg: 'ed25519', public_key: PUB_PEM, engine: ENGINE_VERSION, mode: MODE });
     if (path === '/info') return json(res, 200, { engine: ENGINE_VERSION, mode: MODE, commit: COMMIT, git: GIT, key_id: KEY_ID, public_key: PUB_PEM, report_data: reportDataFor(PUB_PEM), report_data_rule: 'sha256("tc-engine-key-v1|" + public_key)', tee: ATT ? { type: ATT.type, appId: ATT.appId, composeHash: ATT.composeHash, attest: '/attest', intel_report: INTEL_REPORT } : null, repo: REPO, report: '/ai' });
     if (path === '/ai' || path === '/ai.html') {
-      const html = aiPage({ repo: REPO, commit: COMMIT, git: GIT, keyId: KEY_ID, pubPem: PUB_PEM, reportData: reportDataFor(PUB_PEM), att: ATT, base: PUBLIC_URL || `http://${req.headers.host}`, version: ENGINE_VERSION, tables: TABLES.length, recent: [...lastRec.values()].slice(-6), srcDir: SRC, intelReport: INTEL_REPORT });
+      const html = aiPage({ repo: REPO, commit: COMMIT, git: GIT, keyId: KEY_ID, pubPem: PUB_PEM, reportData: reportDataFor(PUB_PEM), att: ATT, base: PUBLIC_URL || `http://${req.headers.host}`, version: ENGINE_VERSION, tables: TABLES.length, recent: recentRounds(now), ended: TABLES.flatMap(x => (state.ended[x.id] || []).slice(-1).map(e => ({ table: x.id, ...e }))).slice(0, 8), srcDir: SRC, intelReport: INTEL_REPORT });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); return res.end(html);
     }
     if (path === '/') { res.writeHead(302, { location: '/ai' }); return res.end(); }

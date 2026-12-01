@@ -10,7 +10,7 @@ function lineOf(srcDir, file, marker) {
 }
 
 export function aiPage(o) {
-  const { repo, commit, git, keyId, pubPem, reportData, att, base, version, tables, recent, srcDir, intelReport } = o;
+  const { repo, commit, git, keyId, pubPem, reportData, att, base, version, tables, recent, ended, srcDir, intelReport } = o;
   const gh = `https://github.com/${repo}`, blob = f => `${gh}/blob/${commit}/src/${f}`;
   const L = (file, marker) => { const n = lineOf(srcDir, file, marker); return n ? `<a href="${blob(file)}#L${n}">src/${file} line ${n}</a>` : `src/${file}`; };
   const image = att ? (String(att.appCompose || '').match(/ghcr\.io\/[\w./-]+@sha256:[0-9a-f]{64}/) || [])[0] : null;
@@ -79,7 +79,8 @@ The engine's HTTP routes are all in ${L('engine.mjs', 'createServer(async')}. Th
 The record contains the shoe commit and the bet-list hash sent before bets closed (no bet can be added after the result is known).
 The signing key's hash is the <code>report_data</code> in the TDX quote (Q2), so the key was made inside this TEE and never left it.
 The casino platform pays a round only after checking this signature.</p>
-<p>Recent signed rounds:</p><ul>${rec || '<li>none yet</li>'}</ul>
+<p>Recent signed rounds (one per table, bets already closed — open any of them):</p><ul>${rec || '<li>none yet</li>'}</ul>
+<p>Shoes that have <b>ended</b> — their seed is public now. The commit below was published in <code>/state</code> and written into every signed record of that shoe <b>before</b> the seed was shown; <code>sha256("tc-shoe-v1|" + seed + "|" + table + "|" + shoe_start)</code> must equal it, and every card/result of the shoe follows from the seed (<code>node tools/verify-round.mjs</code> recomputes a round):</p><ul>${(ended || []).map(e => `<li>${esc(e.table)} shoe_start ${e.start} · commit <code>${esc(e.commit)}</code> · seed and full card order: <a href="${base}/shoe?table=${encodeURIComponent(e.table)}&amp;start=${e.start}">${base}/shoe?table=${esc(e.table)}&amp;start=${e.start}</a></li>`).join('') || '<li>no shoe has ended since the engine started</li>'}</ul>
 
 <h2>What you still have to trust</h2>
 <ul>

@@ -1,6 +1,6 @@
 {
   "name": "tencasino-engine",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "tencasino live-table game engine (baccarat, dragon tiger, andar bahar, dice, sic bo, money wheel) — runs inside an Intel TDX TEE, signs every round",
   "type": "module",
   "private": true,
