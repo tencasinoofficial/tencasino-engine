@@ -34,6 +34,7 @@ ${row('git blob id of package.json — computed by the engine', git.package_json
 </table>
 <p><b>How to check:</b> open <a href="https://api.github.com/repos/${repo}/git/trees/${commit}">https://api.github.com/repos/${repo}/git/trees/${commit}</a>.
 The entry with <code>"path": "src"</code> must have <code>"sha": "${esc(git.src_tree)}"</code> and the entry <code>"path": "package.json"</code> must have <code>"sha": "${esc(git.package_json_blob)}"</code>.
+The same two ids are also written on the GitHub Release page of this version by the GitHub Actions build (<a href="${gh}/releases/tag/v${esc(String(version).replace(/^tc-engine-/, ''))}">${gh}/releases/tag/v${esc(String(version).replace(/^tc-engine-/, ''))}</a> → "Source tree (src)" and "package.json blob"), so either page can be used.
 A git tree id covers every file name and every byte under <code>src/</code>, so if both match, the engine is running exactly that public code — nothing added, nothing changed.
 Source at that commit: <a href="${gh}/tree/${commit}/src">${gh}/tree/${commit}/src</a>.</p>
 
