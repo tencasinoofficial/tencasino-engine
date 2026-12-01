@@ -8,7 +8,7 @@
 # Public address: the Phala gateway https://<app-id>-8790.<gateway> (TLS ends inside the dstack gateway TEE).
 services:
   engine:
-    image: ghcr.io/tencasinoofficial/tencasino-engine@sha256:68684eccec68c9344bd402aabca89389ef14fd9ecdb5b9228ed93b4ec155f960
+    image: ghcr.io/tencasinoofficial/tencasino-engine@sha256:d4610d38a104212397b7fbded26a3822a40c18736412572fdb8bcbdde9bc7243
     restart: always
     read_only: true
     cap_drop:
