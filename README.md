@@ -21,6 +21,12 @@ and cannot change a result — the engine signs every round, and the platform pa
 | Rules | `src/tables.mjs` — payouts and limits. Neither the operator nor a partner can change them without a new public version. |
 | Bets hash | Just before bets close the platform sends the hash of the round's bet list (`/bets-hash`, the only call that needs the platform token). It is written into the signed record: no bet could be added after the result was known. |
 
+## Verification report (for AI and people)
+
+`<engine address>/ai` — a page the engine generates inside the TEE: the source commit and the git ids of the files it
+loaded (compare with GitHub), the TEE attestation values with links to Phala's and Intel's independent checks, the exact
+source lines that keep a round hidden until bets close, and links to recent signed rounds.
+
 ## Check it yourself
 
 ```

@@ -8,6 +8,7 @@ import { ENGINE_VERSION, buildShoe, abRound, diceRound, sicboRound, wheelRound, 
 import { TABLES, TABLE, SHOE_KIND, BLOCK, hasShuffle, betKeys, limits } from './tables.mjs';
 import { dstackAttestation, reportDataFor } from './attest.mjs';
 import { treeId, blobId } from './gitid.mjs';
+import { aiPage } from './ai.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +36,13 @@ const SRC = dirname(fileURLToPath(import.meta.url));
 const GIT = (() => { try { const o = { src_tree: treeId(SRC, ['data']) }; try { o.package_json_blob = blobId(readFileSync(join(SRC, '..', 'package.json'))); } catch { } return o; } catch (e) { return { error: String(e.message || e) }; } })();
 // TDX 증명서: 서명 공개키를 하드웨어 증명서에 묶는다(attest.mjs). dstack 에서 못 받으면 뜨지 않는다.
 const ATT = MODE === 'dstack' ? await dstackAttestation(PUB_PEM) : null;
+// 공개 저장소·공개 주소(검증 보고서 링크용 — 값이 틀리면 보고서의 비교가 틀어질 뿐 게임에는 영향 없음)
+const REPO = process.env.ENGINE_REPO || 'tencasinoofficial/tencasino-engine';
+const PUBLIC_URL = process.env.ENGINE_PUBLIC_URL || (ATT && ATT.appId ? `https://${ATT.appId}-${PORT}.dstack-pha1-prod5.phala.network` : '');
+// 이 엔진의 TDX quote 를 Phala TEE Attestation Explorer 에 올려 Intel 인증서 확인 보고서 주소를 받아 둔다(공개 자료만 보냄)
+let INTEL_REPORT = null;
+if (ATT) (async () => { for (let i = 0; i < 5 && !INTEL_REPORT; i++) { try { const fd = new FormData(); fd.append('hex', String(ATT.quote).replace(/^0x/, '')); const r = await (await fetch('https://proof.t16z.com/api/upload', { method: 'POST', body: fd, signal: AbortSignal.timeout(20000) })).json(); if (r && r.success && (r.checksum || r.id)) INTEL_REPORT = `https://proof.t16z.com/reports/${r.checksum || r.id}`; } catch { } if (!INTEL_REPORT) await new Promise(r => setTimeout(r, 30000)); } })();
+const lastRec = new Map();   // 표마다 마지막으로 서명한 판(보고서에 링크)
 // 슈 시드는 그 슈가 시작한 판 번호(시각에서 나옴, 계속 커짐)로 만든다 — 상태 파일을 잃어도 지난 슈 시드가 다시 쓰이지 않는다
 const shoeSeed = (table, start) => createHmac('sha256', Buffer.from(MASTER, 'hex')).update(`tc-v1|${table}|shoe@${start}`).digest('hex');
 
@@ -102,7 +110,7 @@ function record(tb, n, now) {
     commit: p.shoe.commit, rd: pub(p.rd), bolts: p.rd.bolts || null, mult: p.rd.mult || 1, result_at: p.rd.resultAt,
     bets_hash: state.betsHash[tb.id + '|' + n] || null, starts_at: EPOCH + n * T.ms,
   };
-  const msg = JSON.stringify(body);
+  const msg = JSON.stringify(body); lastRec.set(tb.id, { table: tb.id, no: n, start: p.shoe.start });
   return { record: body, sig: sign(null, Buffer.from(msg), PRIV).toString('base64'), msg };
 }
 function shoeInfo(tb, start, now) {
@@ -123,7 +131,12 @@ createServer(async (req, res) => {
   try {
     if (path === '/health') return json(res, 200, { ok: true, engine: ENGINE_VERSION, key_id: KEY_ID, tables: TABLES.length });
     if (path === '/keys') return json(res, 200, { key_id: KEY_ID, alg: 'ed25519', public_key: PUB_PEM, engine: ENGINE_VERSION, mode: MODE });
-    if (path === '/info') return json(res, 200, { engine: ENGINE_VERSION, mode: MODE, commit: COMMIT, git: GIT, key_id: KEY_ID, public_key: PUB_PEM, report_data: reportDataFor(PUB_PEM), report_data_rule: 'sha256("tc-engine-key-v1|" + public_key)', tee: ATT ? { type: ATT.type, appId: ATT.appId, composeHash: ATT.composeHash, attest: '/attest' } : null });
+    if (path === '/info') return json(res, 200, { engine: ENGINE_VERSION, mode: MODE, commit: COMMIT, git: GIT, key_id: KEY_ID, public_key: PUB_PEM, report_data: reportDataFor(PUB_PEM), report_data_rule: 'sha256("tc-engine-key-v1|" + public_key)', tee: ATT ? { type: ATT.type, appId: ATT.appId, composeHash: ATT.composeHash, attest: '/attest', intel_report: INTEL_REPORT } : null, repo: REPO, report: '/ai' });
+    if (path === '/ai' || path === '/ai.html') {
+      const html = aiPage({ repo: REPO, commit: COMMIT, git: GIT, keyId: KEY_ID, pubPem: PUB_PEM, reportData: reportDataFor(PUB_PEM), att: ATT, base: PUBLIC_URL || `http://${req.headers.host}`, version: ENGINE_VERSION, tables: TABLES.length, recent: [...lastRec.values()].slice(-6), srcDir: SRC, intelReport: INTEL_REPORT });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); return res.end(html);
+    }
+    if (path === '/') { res.writeHead(302, { location: '/ai' }); return res.end(); }
     if (path === '/attest') return ATT ? json(res, 200, { key_id: KEY_ID, public_key: PUB_PEM, ...ATT }) : json(res, 404, { error: 'NOT_IN_TEE', mode: MODE });
     if (path === '/tables') return json(res, 200, { engine: ENGINE_VERSION, epoch: EPOCH, tables: TABLES.map(x => ({ ...x, ms: TIMING[x.type].ms, betEnd: TIMING[x.type].betEnd, shuffle_slot: hasShuffle(x.type), keys: betKeys(x), limits: limits(x) })) });
     if (path === '/state') { if (!tb) return json(res, 404, { error: 'TABLE' }); return json(res, 200, stateFor(tb, now, u.searchParams.get('hist') === '1')); }
