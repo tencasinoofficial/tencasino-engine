@@ -2,7 +2,7 @@
 // 같은 슈 시드(seedHex)를 넣으면 누구나 같은 카드·결과를 다시 계산할 수 있다.
 import { createHmac, createHash } from 'node:crypto';
 
-export const ENGINE_VERSION = 'tc-engine-1.2.2';
+export const ENGINE_VERSION = 'tc-engine-1.2.3';
 const RANKS = 'A23456789TJQK', SUITS = 'SHDC';
 export const bacVal = c => { const i = RANKS.indexOf(c[0]); return i >= 9 ? 0 : i + 1; };
 export const rankVal = c => RANKS.indexOf(c[0]) + 1;          // 드래곤 타이거·안다르 바하르: A=1 … K=13
